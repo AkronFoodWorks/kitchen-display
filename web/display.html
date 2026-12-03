@@ -15,6 +15,29 @@
     var layout = m ? m[1] : (window.innerHeight > window.innerWidth ? "portrait" : "landscape");
     document.documentElement.className = layout;
   })();
+
+  /* Safety net, kept separate from the main script: collect any error, and
+     if the display hasn't started 20 seconds after load, put up a plain
+     notice instead of a blank screen, then reload every 5 minutes. */
+  window.afwBoot = { started: false, errors: [] };
+  window.onerror = function (msg, src, line) {
+    window.afwBoot.errors.push(String(msg) + (line ? " (line " + line + ")" : ""));
+  };
+  setTimeout(function () {
+    if (window.afwBoot.started) return;
+    var esc = function (s) { return String(s).replace(/[&<>]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]; }); };
+    var errs = window.afwBoot.errors.length ? window.afwBoot.errors.slice(0, 3).map(esc).join("<br>") : "No error message (the page script never started)";
+    document.body.innerHTML =
+      '<div style="margin:auto;max-width:44rem;background:#FFFDF8;color:#17291E;border-top:.5rem solid #A9461A;padding:1.6rem 2rem;font-family:Georgia,serif">'
+      + '<div style="font:700 1.1rem Arial,sans-serif;letter-spacing:.2em;color:#A9461A">86&rsquo;D &middot; KITCHEN DISPLAY</div>'
+      + '<div style="font-weight:900;font-size:2.6rem;line-height:1.1;margin:.6rem 0">The display never fired up.</div>'
+      + '<div style="font:600 1.3rem Arial,sans-serif">This screen loaded, but the schedule couldn&rsquo;t start. It will reload itself every 5 minutes.</div>'
+      + '<div style="font:700 1.1rem Arial,sans-serif;margin-top:1rem;color:#33463A">Details: ' + errs + '<br>Page: ' + esc(location.host + location.pathname) + '</div>'
+      + '<div style="font:800 1.5rem Arial,sans-serif;margin-top:1.2rem;background:#1E3A2D;color:#FFFDF8;padding:.8rem 1rem;text-align:center">Let AFW staff know if you&rsquo;re seeing this.</div>'
+      + '</div>';
+    document.body.style.cssText = "display:flex;padding:1rem;background:#16301F;height:100%";
+    setTimeout(function () { location.reload(); }, 5 * 60 * 1000);
+  }, 20000);
 </script>
 <style>
   /* Built for low-power players (Fire TV Stick, Android TV via Yodeck):
@@ -311,6 +334,76 @@
     font-weight: 600;
     color: var(--ink-soft);
   }
+
+  /* ---------- trouble: an order ticket in place of the schedule ---------- */
+  .alarm { flex: 1; display: flex; align-items: center; justify-content: center; padding: 1rem; }
+  .ticket {
+    width: 100%;
+    max-width: 50rem;
+    background: #FFFDF8;            /* always ticket paper, day or night */
+    color: #17291E;
+    border: 2px solid #CDBB98;
+    border-top: .6rem solid #A9461A;
+    padding: 1.4rem 2rem 1.6rem;
+  }
+  .t-kicker {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--tight);
+    font-weight: 700;
+    font-size: 1.25rem;
+    letter-spacing: .18em;
+    text-transform: uppercase;
+    color: #A9461A;
+    padding-bottom: .7rem;
+    border-bottom: 3px dashed #CDBB98;
+    margin-bottom: 1rem;
+  }
+  .t-title { font-family: var(--display); font-weight: 900; font-size: 3rem; line-height: 1.05; letter-spacing: -.01em; color: #1E3A2D; }
+  .t-sub { font-size: 1.4rem; font-weight: 600; color: #33463A; margin-top: .6rem; }
+  .t-rows { display: table; width: 100%; margin-top: 1.2rem; padding-top: .9rem; border-top: 3px dashed #CDBB98; }
+  .t-row { display: table-row; }
+  .t-row > div { display: table-cell; padding: .25rem 0; vertical-align: baseline; }
+  .t-label {
+    width: 12rem;
+    padding-right: 1rem !important;
+    white-space: nowrap;
+    font-family: var(--tight);
+    font-weight: 700;
+    font-size: 1.15rem;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: #A9461A;
+  }
+  .t-value { font-size: 1.3rem; font-weight: 700; color: #17291E; }
+  .t-foot {
+    margin-top: 1.3rem;
+    background: #1E3A2D;
+    color: #FFFDF8;
+    font-weight: 800;
+    font-size: 1.6rem;
+    text-align: center;
+    padding: .8rem 1rem;
+    border-radius: .4rem;
+  }
+
+  /* ---------- trouble while an older schedule is still on screen ---------- */
+  .alert {
+    display: none;
+    flex-shrink: 0;
+    margin-top: .5rem;
+    background: var(--amber);
+    color: var(--paper);
+    border-radius: .5rem;
+    padding: .55rem 1rem;
+    font-size: 1.15rem;
+    font-weight: 700;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .alert.on { display: flex; }
+  .alert b { font-family: var(--display); font-weight: 900; font-size: 1.35rem; margin-right: .4rem; }
+  .alert .a-staff { flex-shrink: 0; margin-left: 1rem; padding-left: 1rem; border-left: 2px solid; font-weight: 800; }
 </style>
 </head>
 <body class="day">
@@ -326,6 +419,7 @@
   </div>
 </header>
 <div class="card" id="card"><div class="message">Loading the schedule&hellip;</div></div>
+<div class="alert" id="alert"></div>
 <footer>
   <div class="mark">AKRON FOOD WORKS</div>
   <div class="debug" id="debug"></div>
@@ -343,6 +437,9 @@
   var BUILD = "__BUILD__";            // replaced with the commit id when deployed
   var TICK_MS = 60 * 1000;            // move the "now" line once a minute
   var STALE_MS = 15 * 60 * 1000;      // flag the data as old after 15 minutes
+  var FETCH_TIMEOUT_MS = 20 * 1000;   // give up on a request after 20 seconds
+  var RETRY_MS = 30 * 1000;           // after a failure, retry in 30s, then 1m, 2m… up to POLL_MS
+  var RELOAD_WHEN_DOWN_MS = 30 * 60 * 1000; // nothing to show for 30 minutes: reload the page
   var DAY_THEME_FROM = 6;             // 6am: switch to the light day theme
   var NIGHT_THEME_FROM = 22;          // 10pm: switch to the dark overnight theme
   var HOURS_BEHIND = 2;               // the timeline keeps the last 2 hours…
@@ -498,7 +595,22 @@
     heads.appendChild(corner);
   }
 
+  // Draw the schedule; if drawing fails, say so on screen rather than
+  // leaving a half-drawn or blank card.
   function render() {
+    try {
+      status.crash = null;
+      shownKey = "";
+      drawSchedule();
+    } catch (e) {
+      status.crash = (e && e.message) || String(e);
+      current = windowFor(now());
+      if (window.console) console.error(e);
+    }
+    showStatus();
+  }
+
+  function drawSchedule() {
     var w = windowFor(now());
     current = w;
     var span = w.end - w.start;
@@ -512,7 +624,7 @@
 
     updateClock(now());
     var card = document.getElementById("card");
-    if (!bookings) return;   // keep the "Loading" message until data arrives
+    if (!bookings) return;   // keep the "Loading" message (or the trouble ticket) until data arrives
 
     // colours come from the resource rows (entries with no title)
     var colors = {};
@@ -689,11 +801,128 @@
       var stale = t - lastOk > STALE_MS;
       up.textContent = (stale ? "Last update " : "Updated ") + clockLong(lastOk) + (stale ? " · reconnecting" : "");
       up.className = "updated" + (stale ? " stale" : "");
+    } else if (status.fails) {
+      up.textContent = "Not connected";
+      up.className = "updated stale";
     }
 
+    showStatus();
+
     // Long-running players leak memory; start fresh once a night at 3:30am.
+    // Also start fresh if there's been nothing to show for a long while,
+    // in case the trouble is with this copy of the page itself.
     var p = parts(t);
-    if (p.h === 3 && p.mi >= 30 && Date.now() - startedAt > 2 * HOUR && !params.demo) location.reload();
+    var simulated = params.demo || params.fail;
+    if (p.h === 3 && p.mi >= 30 && Date.now() - startedAt > 2 * HOUR && !simulated) location.reload();
+    if (!bookings && status.fails && Date.now() - startedAt > RELOAD_WHEN_DOWN_MS && !simulated) location.reload();
+  }
+
+  /* ================= trouble reporting ================= */
+  var status = {
+    fails: 0,        // failed requests in a row
+    since: 0,        // when the current run of failures began
+    problem: "",     // what went wrong last time
+    upstream: false, // the server answered, but Food Corridor didn't answer it
+    crash: null      // drawing the schedule failed
+  };
+  try { status.since = +localStorage.getItem("afw-kitchen-down") || 0; } catch (e) {}
+
+  function ago(ms) {
+    var m = Math.max(0, Math.round(ms / 60000));
+    if (m < 1) return "just now";
+    if (m < 60) return m + " min ago";
+    var h = Math.floor(m / 60);
+    if (h < 48) return h + " hr" + (m % 60 ? " " + (m % 60) + " min" : "") + " ago";
+    return Math.floor(h / 24) + " days ago";
+  }
+  function when(ms) {
+    var day = midnightOf(ms) === midnightOf(now()) ? "" : weekdayFmt.format(new Date(ms)) + " " + shortDate(ms) + ", ";
+    return day + clockLong(ms) + " (" + ago(now() - ms) + ")";
+  }
+  function retryIn() {
+    return Math.min(POLL_MS, RETRY_MS * Math.pow(2, Math.max(0, status.fails - 1)));
+  }
+  function retryText() {
+    var s = Math.round(retryIn() / 1000);
+    return "Trying again on its own every " + (s < 60 ? s + " seconds" : Math.round(s / 60) + " min");
+  }
+  function pageId() {
+    return (/^[0-9a-f]{7,40}$/.test(BUILD) ? "version " + BUILD.slice(0, 7) : "local copy")
+      + " \u00b7 " + (location.host || "file") + " \u00b7 " + (navigator.onLine === false ? "offline" : "online");
+  }
+
+  function ticket(kicker, title, sub, rows) {
+    var wrap = el("div", "alarm");
+    var t = el("div", "ticket");
+    var k = el("div", "t-kicker");
+    k.appendChild(el("span", null, kicker));
+    k.appendChild(el("span", null, "86\u2019d"));
+    t.appendChild(k);
+    t.appendChild(el("div", "t-title", title));
+    t.appendChild(el("div", "t-sub", sub));
+    var tbl = el("div", "t-rows");
+    rows.forEach(function (r) {
+      if (!r[1]) return;
+      var row = el("div", "t-row");
+      row.appendChild(el("div", "t-label", r[0]));
+      row.appendChild(el("div", "t-value", r[1]));
+      tbl.appendChild(row);
+    });
+    t.appendChild(tbl);
+    t.appendChild(el("div", "t-foot", "Let AFW staff know if you\u2019re seeing this."));
+    wrap.appendChild(t);
+    return wrap;
+  }
+
+  var shownKey = "";
+  function showStatus() {
+    var t = now();
+    var card = document.getElementById("card");
+    var alert = document.getElementById("alert");
+    var lastGood = lastOk ? when(lastOk) : "Never, on this screen";
+    var key = "", node = null;
+
+    if (status.crash) {
+      key = "crash" + status.crash + Math.floor(t / 60000);
+      node = ticket("Ticket \u00b7 kitchen display", "Something burned on this screen.",
+        "The display hit a snag drawing the schedule. It tries again with each update.", [
+          ["What happened", status.crash],
+          ["Last schedule", lastGood],
+          ["Screen", pageId()]
+        ]);
+    } else if (!bookings && status.fails) {
+      key = "down" + status.problem + status.fails + Math.floor(t / 60000);
+      node = ticket("Ticket \u00b7 today\u2019s schedule", "Today\u2019s schedule is 86\u2019d.",
+        "This screen can\u2019t get the bookings from Food Corridor right now.", [
+          ["What happened", status.problem],
+          ["Since", status.since ? when(status.since) : ""],
+          ["Last schedule", lastGood],
+          ["Next try", retryText() + " (" + status.fails + " failed so far)"],
+          ["Screen", pageId()]
+        ]);
+    }
+    if (node && key !== shownKey) { card.innerHTML = ""; card.appendChild(node); live = {}; }
+    if (!node && shownKey) {   // trouble cleared: put the schedule (or "Loading") back
+      shownKey = "";
+      if (bookings) { current = null; render(); return; }
+      card.innerHTML = '<div class="message">Loading the schedule&hellip;</div>';
+    }
+    shownKey = key;
+
+    // An older schedule is still up, but it isn't being kept current.
+    var stale = !node && bookings && lastOk && t - lastOk > STALE_MS;
+    alert.className = "alert" + (stale ? " on" : "");
+    if (stale) {
+      var why = status.fails ? status.problem
+        : status.upstream ? "Food Corridor isn\u2019t answering, so the server is passing along its last saved copy"
+        : "";
+      alert.innerHTML = "";
+      var msg = el("div");
+      msg.appendChild(el("b", null, "This board\u2019s gone cold."));
+      msg.appendChild(document.createTextNode("Bookings last updated " + when(lastOk) + (why ? ". " + why + "." : ".")));
+      alert.appendChild(msg);
+      alert.appendChild(el("div", "a-staff", "Let AFW staff know if you\u2019re seeing this."));
+    }
   }
 
   /* ================= data ================= */
@@ -713,25 +942,76 @@
     }
   }
 
+  var loadTimer = null;
+  function loadIn(ms) { clearTimeout(loadTimer); loadTimer = setTimeout(load, ms); }
+
+  function succeeded(j) {
+    status.fails = 0;
+    status.since = 0;
+    status.problem = "";
+    status.upstream = !!j.stale;
+    try { localStorage.removeItem("afw-kitchen-down"); } catch (e) {}
+    accept(j.bookings, Date.parse(j.fetched_at) || Date.now());
+    loadIn(POLL_MS);
+  }
+
+  function failed(problem) {
+    status.fails++;
+    status.problem = problem;
+    if (!status.since) {
+      status.since = now();
+      if (!params.fail) try { localStorage.setItem("afw-kitchen-down", String(status.since)); } catch (e) {}
+    }
+    if (window.console) console.warn("Schedule update failed: " + problem);
+    tick();
+    loadIn(retryIn());
+  }
+
+  function oops(msg) { var e = new Error(msg); e.afw = true; return e; }
+
   function load() {
-    if (params.demo) { accept(demoBookings(), now() - 2 * 60 * 1000); return; }
+    if (params.fail) { failed("Couldn\u2019t reach the schedule server (simulated with ?fail)"); return; }
+    if (params.demo) { accept(demoBookings(), now() - 2 * 60 * 1000); loadIn(POLL_MS); return; }
     var done = false;
-    var timer = setTimeout(function () { done = true; tick(); }, 20000);
-    fetch(ENDPOINT, { cache: "no-store" })
-      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
-      .then(function (j) {
-        if (done) return;
-        clearTimeout(timer);
-        if (!j || !j.bookings) throw new Error("bad payload");
-        accept(j.bookings, Date.parse(j.fetched_at) || Date.now());
+    var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    function finish(j, problem) {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      if (problem) failed(problem); else succeeded(j);
+    }
+    var timer = setTimeout(function () {
+      finish(null, "The schedule server didn\u2019t answer within " + FETCH_TIMEOUT_MS / 1000 + " seconds");
+      if (ctrl) ctrl.abort();
+    }, FETCH_TIMEOUT_MS);
+    var opts = { cache: "no-store" };
+    if (ctrl) opts.signal = ctrl.signal;
+    fetch(ENDPOINT, opts)
+      .then(function (r) {
+        return r.text().then(function (body) {
+          var j = null;
+          try { j = JSON.parse(body); } catch (e) {}
+          if (!r.ok) {
+            throw oops("The schedule server answered with an error: HTTP " + r.status
+              + (j && j.error ? " \u201c" + j.error + "\u201d" : ""));
+          }
+          if (!j || !j.bookings || typeof j.bookings.length !== "number") {
+            throw oops("The schedule server sent back something unexpected");
+          }
+          return j;
+        });
       })
-      .catch(function () { clearTimeout(timer); tick(); });
+      .then(function (j) { finish(j); }, function (e) {
+        finish(null, e && e.afw ? e.message
+          : navigator.onLine === false ? "This screen isn\u2019t connected to the internet"
+          : "Couldn\u2019t reach the schedule server (" + ((e && e.message) || "network error") + ")");
+      });
   }
 
   // Show the last good copy straight away after a reboot or power cut.
   try {
     var saved = JSON.parse(localStorage.getItem("afw-kitchen") || "null");
-    if (saved && saved.bookings && !params.demo) { bookings = saved.bookings; lastOk = saved.at; lastJson = JSON.stringify(saved.bookings); }
+    if (saved && saved.bookings && !params.demo && !params.fail) { bookings = saved.bookings; lastOk = saved.at; lastJson = JSON.stringify(saved.bookings); }
   } catch (e) {}
 
   /* ================= preview data (?demo) ================= */
@@ -786,10 +1066,21 @@
       .catch(function () {});
   }
 
+  // ?demo&fail: a 3-hour-old schedule that can't be refreshed (preview the warning banner).
+  if (params.demo && params.fail) { bookings = demoBookings(); lastOk = now() - 3 * HOUR; }
+
   /* ================= start ================= */
+  // Take over from the safety net in <head>; errors from here on are shown
+  // on the trouble ticket if there's no schedule on screen to protect.
+  window.afwBoot.started = true;
+  window.onerror = function (msg, src, line) {
+    if (window.afwBoot) window.afwBoot.errors.push(String(msg));
+    if (live.lines) return;      // a schedule is up: leave it be
+    status.crash = String(msg) + (line ? " (line " + line + ")" : "");
+    try { showStatus(); } catch (e) {}
+  };
   render();
   load();
-  setInterval(load, POLL_MS);
   setInterval(checkVersion, VERSION_CHECK_MS);
   // Line the minute tick up with the real minute so the clock never lags.
   setTimeout(function () { tick(); setInterval(tick, TICK_MS); }, TICK_MS - (now() % TICK_MS) + 50);

@@ -42,6 +42,14 @@ as afw-tools cloud save** and doesn't touch member data.
   "Last update 3:42 PM · reconnecting" in amber.
 - If the TV reboots, it shows its own last saved copy straight away while
   it reconnects.
+- If the TV has no schedule to show (first start, or the server can't be
+  reached), it shows an "86'd" order ticket saying what went wrong, since
+  when, and "Let AFW staff know if you're seeing this." It retries after
+  30s, 1m, 2m… and reloads the page after 30 minutes with nothing to show.
+- If an older schedule is on screen but hasn't updated for 15 minutes, an
+  amber "This board's gone cold" strip appears under it with the reason.
+- If the page script never starts at all, a plain notice appears after
+  20 seconds and the page reloads every 5 minutes.
 
 ## Display URL options
 
@@ -52,6 +60,7 @@ as afw-tools cloud save** and doesn't touch member data.
 | `?view=day` or `?view=overnight` | Force the light or dark theme |
 | `?demo` | Sample bookings, for previewing the design |
 | `?now=2026-11-18T21:15` | Pretend it's that time in Akron (for previews) |
+| `?fail` | Pretend the server can't be reached (preview the error ticket); `?demo&fail` previews the "gone cold" strip |
 | `?debug` | Show the resolution the player actually renders at (bottom of the screen) |
 
 Combine options with `&`, e.g. `?demo&layout=portrait&now=2026-11-18T14:20`.
